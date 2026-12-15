@@ -1,7 +1,7 @@
 # HuertoHogar Backend 🌱
 
-API REST de la tienda **HuertoHogar**, proyecto de la **Evaluación Parcial N°3 de DSY1104 (Desarrollo Fullstack II, sección 003D, Duoc UC)**.
-Backend en **Spring Boot** conectado a **MySQL**, con seguridad **JWT por roles** y documentación en **Swagger**.
+API REST de la tienda **HuertoHogar**, proyecto de **DSY1104 (Desarrollo Fullstack II, sección 003D, Duoc UC)** — versión final para la **Evaluación Final Transversal**.
+Backend en **Spring Boot** conectado a **MySQL**, con seguridad **JWT por roles** (generación, verificación y renovación con rotación) y documentación en **Swagger**.
 
 Frontend React: https://github.com/samu189/huerto-hogar
 
@@ -9,7 +9,7 @@ Frontend React: https://github.com/samu189/huerto-hogar
 
 - Samuel Berrios
 - Antonio Espinoza
-- Tomas Gonzalez Llanos
+- Tomás González Llanos
 
 ## 🛠️ Tecnologías
 
@@ -26,66 +26,83 @@ Frontend React: https://github.com/samu189/huerto-hogar
 
 Requisitos: **Java 17+** y **MySQL 8** encendido (también sirve XAMPP). Maven no es necesario: el proyecto trae el Maven Wrapper.
 
-```bash
-# Si tu MySQL tiene contraseña (en XAMPP, root no tiene clave y no hace falta):
-#   PowerShell:  $env:DB_PASSWORD="tu_clave"
-.\mvnw.cmd spring-boot:run      # Windows
-./mvnw spring-boot:run          # macOS / Linux
-```
+1. **Crea el archivo `.env`** (la clave JWT ya no está en el código):
 
-- La base `huertohogar` se crea sola la primera vez y se cargan datos de ejemplo.
-- API: http://localhost:8080/api/v1
-- Swagger: http://localhost:8080/swagger-ui.html
+   ```bash
+   cp .env.example .env          # en Windows: copy .env.example .env
+   openssl rand -base64 32       # pega el resultado en JWT_SECRET=
+   ```
+
+   En PowerShell también puedes generar la clave con
+   `[Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]])`.
+   Si tu MySQL usa otro puerto (XAMPP a veces usa 3307) o tiene contraseña, ajusta `DB_URL` y `DB_PASSWORD` en el mismo archivo.
+
+2. **Inicia la API:**
+
+   ```bash
+   .\mvnw.cmd spring-boot:run      # Windows
+   ./mvnw spring-boot:run          # macOS / Linux
+   ```
+
+   También puedes abrir la carpeta en IntelliJ y ejecutar `HuertoHogarApplication` (el archivo `.env` se lee desde la carpeta del proyecto).
+
+- La base `huertohogar` se crea sola y se cargan las cuentas de prueba y un catálogo de ejemplo.
+- API: http://localhost:8080/api/v1 · Swagger: http://localhost:8080/swagger-ui.html
+- Si falta `JWT_SECRET` (o mide menos de 32 bytes), la aplicación **no arranca**: así nunca queda una clave por defecto que permita forjar tokens.
 
 ### Cuentas de prueba
 
 | Rol | Correo | Contraseña |
 |---|---|---|
-| Administrador | admin@huertohogar.cl | admin123 |
-| Vendedor | vendedor@huertohogar.cl | vendedor123 |
-| Cliente | pedro.hacker20@example.com | pedro123 |
+| Administrador | admin@duoc.cl | admin123 |
+| Vendedor | vendedor@duoc.cl | vende123 |
+| Cliente | cliente@gmail.com | cliente123 |
 
-### Variables de entorno opcionales
+### Variables de entorno (archivo `.env`)
 
-| Variable | Por defecto | Uso |
+| Variable | Obligatoria | Uso |
 |---|---|---|
-| `DB_USER` | `root` | Usuario de MySQL |
-| `DB_PASSWORD` | (vacía) | Contraseña de MySQL |
-| `JWT_SECRET` | clave de desarrollo | Clave Base64 para firmar los tokens |
+| `JWT_SECRET` | Sí | Clave Base64 de al menos 32 bytes para firmar los tokens |
+| `DB_URL` | No (3306 por defecto) | URL JDBC de MySQL |
+| `DB_USER` | No (`root`) | Usuario de MySQL |
+| `DB_PASSWORD` | No (vacía) | Contraseña de MySQL |
 
-## 🔐 Roles y permisos
+## 🔐 Seguridad y roles
 
 | Recurso | Visitante | Cliente | Vendedor | Admin |
 |---|---|---|---|---|
 | Ver productos y categorías | ✅ | ✅ | ✅ | ✅ |
-| Comprar y ver sus compras | ❌ | ✅ | ✅ | ✅ |
-| Ver todas las órdenes | ❌ | ❌ | ✅ | ✅ |
-| CRUD de productos, categorías y usuarios; cambiar estado de órdenes | ❌ | ❌ | ❌ | ✅ |
+| Comprar, ver sus compras y el detalle de su boleta | ❌ | ✅ | ✅ | ✅ |
+| Ver todas las órdenes y el stock crítico | ❌ | ❌ | ✅ | ✅ |
+| CRUD de productos, categorías y usuarios; cambiar estado o eliminar órdenes | ❌ | ❌ | ❌ | ✅ |
 
-Login en `POST /api/v1/auth/login` → devuelve `token` (60 min) y `refreshToken` (7 días).
-Las rutas protegidas usan el encabezado `Authorization: Bearer <token>`. El token se renueva con `POST /api/v1/auth/refresh`.
+- `POST /api/v1/auth/login` → `token` (60 min) y `refreshToken` (7 días). Las rutas protegidas usan `Authorization: Bearer <token>`.
+- `POST /api/v1/auth/refresh` **rota** el refresh token: entrega uno nuevo y el anterior deja de servir (se guarda su `jti` en el usuario). Si alguien reutiliza un refresh viejo, se revoca la sesión.
+- `POST /api/v1/auth/logout` revoca el refresh token.
+- El JWT contiene `sub` (correo), `rol`, `nombre`, `tipo` (access/refresh), `iat` y `exp`, firmado con HS256.
 
 ## 📚 Endpoints (v1)
 
 | Recurso | Endpoints |
 |---|---|
-| Autenticación | `POST /auth/login`, `POST /auth/registro`, `POST /auth/refresh`, `GET /auth/me` |
-| Productos | `GET /productos`, `GET /productos/{id}`, `GET /productos/stock-critico`, `POST`, `PUT /{id}`, `DELETE /{id}` |
+| Autenticación | `POST /auth/login`, `POST /auth/registro`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/me` |
+| Productos | `GET /productos`, `GET /productos/{id}`, `GET /productos/stock-critico` (ADMIN, VENDEDOR), `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Categorías | `GET /categorias`, `GET /categorias/{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Usuarios | `GET /usuarios`, `GET /usuarios/{id}`, `POST`, `PUT /{id}`, `DELETE /{id}` |
 | Boletas | `POST /boletas`, `GET /boletas/mis-boletas`, `GET /boletas`, `GET /boletas/{id}`, `PUT /boletas/{id}/estado`, `DELETE /boletas/{id}` |
 
-El detalle completo (datos de entrada, respuestas y roles) está en Swagger y en la documentación del proyecto.
+Crear responde **201**, actualizar **200** y eliminar **204**. Todos los errores responden el mismo JSON:
+`{ fecha, estado, error, mensaje, detalles }` (400 datos inválidos, 401 sin sesión, 403 sin permiso, 404 no existe, 409 regla de negocio).
 
-## 🗄️ Modelo de datos
+## 🗄️ Modelo de datos y reglas de negocio
 
-`usuario` 1─N `boleta` 1─N `detalle_boleta` N─1 `producto` N─1 `categoria`. El script de las tablas está en [`database/schema.sql`](database/schema.sql).
+`usuario` 1─N `boleta` 1─N `detalle_boleta` N─1 `producto` N─1 `categoria`. Script de las tablas: [`database/schema.sql`](database/schema.sql).
 
-Reglas de negocio principales (en la capa de servicios):
-- Una compra valida stock, usa el precio de oferta si corresponde, calcula el total y descuenta el stock en una sola transacción.
-- No se elimina una categoría con productos ni un producto con ventas.
-- Al anular una boleta se devuelve el stock.
-- Un administrador no puede eliminarse a sí mismo ni eliminar al último administrador.
+- Una compra valida stock, usa el precio vigente de la base (no el del navegador), calcula el total y descuenta el stock en una sola transacción.
+- Flujo de estados: `PAGADA → ENVIADA → ENTREGADA`. Solo se **anula** una boleta PAGADA (devuelve el stock) y solo se **elimina** una ANULADA.
+- No se elimina un producto con ventas, una categoría con productos, un usuario con compras, la propia cuenta ni el último administrador (409).
+- El cliente solo puede ver sus propias boletas (403 para las de otros).
+- Validaciones del Anexo 1: RUN con dígito verificador (módulo 11), correos `@duoc.cl`, `@profesor.duoc.cl` o `@gmail.com`, contraseña de 4 a 10 caracteres, largos máximos, código de producto mínimo 3 y precio desde 0.
 
 ## 🧪 Pruebas
 
@@ -93,18 +110,19 @@ Reglas de negocio principales (en la capa de servicios):
 .\mvnw.cmd test
 ```
 
-18 pruebas en 3 clases: `ReglasNegocioTest` (lógica de negocio), `AuthControllerTest` (JWT) y `SeguridadRolesTest` (permisos por rol). Usan una base H2 en memoria, así que no necesitan MySQL.
+23 pruebas en 3 clases: `AuthControllerTest` (JWT, rotación y logout), `SeguridadRolesTest` (permisos por rol y CRUD) y `ReglasNegocioTest` (reglas de negocio, RUN y clave JWT). Usan una base H2 en memoria y una clave de prueba propia (`application-test.properties`), así que no necesitan MySQL ni `.env`.
 
 ## 📁 Estructura
 
 ```text
 src/main/java/cl/duoc/huertohogar/
-├── controller/   # endpoints REST /api/v1
-├── service/      # lógica de negocio
+├── controller/   # endpoints REST /api/v1 (documentados en Swagger)
+├── service/      # lógica de negocio (@Transactional)
 ├── repository/   # acceso a datos (Spring Data JPA)
 ├── model/        # entidades: Usuario, Categoria, Producto, Boleta, DetalleBoleta
 ├── dto/          # datos de entrada y salida
 ├── security/     # JwtService, JwtAuthFilter, SecurityConfig
+├── validation/   # @RunValido y reglas de correos permitidos
 ├── config/       # Swagger y datos iniciales
 └── exception/    # manejo global de errores
 ```

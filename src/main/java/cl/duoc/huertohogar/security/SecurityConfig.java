@@ -48,10 +48,12 @@ public class SecurityConfig {
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                // Documentación Swagger
-                .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                // Documentación Swagger y página de error interna de Spring
+                .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
                 // Autenticación pública (login, registro, renovar token)
                 .requestMatchers(HttpMethod.POST, API + "/auth/login", API + "/auth/registro", API + "/auth/refresh").permitAll()
+                // Reporte interno de inventario: solo personal de la tienda
+                .requestMatchers(HttpMethod.GET, API + "/productos/stock-critico").hasAnyRole("ADMIN", "VENDEDOR")
                 // Catálogo público: cualquiera puede ver productos y categorías
                 .requestMatchers(HttpMethod.GET, API + "/productos/**", API + "/categorias/**").permitAll()
                 // Mantenedores: solo administrador
@@ -60,7 +62,9 @@ public class SecurityConfig {
                 // Órdenes
                 .requestMatchers(HttpMethod.POST, API + "/boletas").authenticated()
                 .requestMatchers(HttpMethod.GET, API + "/boletas/mis-boletas").authenticated()
-                .requestMatchers(HttpMethod.GET, API + "/boletas", API + "/boletas/*").hasAnyRole("ADMIN", "VENDEDOR")
+                .requestMatchers(HttpMethod.GET, API + "/boletas").hasAnyRole("ADMIN", "VENDEDOR")
+                // Detalle por id: cualquier usuario con sesión; el servicio verifica que el cliente sea el dueño
+                .requestMatchers(HttpMethod.GET, API + "/boletas/*").authenticated()
                 .requestMatchers(API + "/boletas/**").hasRole("ADMIN")
                 // Cualquier otra ruta requiere sesión
                 .anyRequest().authenticated())

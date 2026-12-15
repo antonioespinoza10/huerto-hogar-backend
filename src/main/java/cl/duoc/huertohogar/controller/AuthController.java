@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/auth")
-@Tag(name = "Autenticación", description = "Login, registro y renovación de tokens JWT")
+@Tag(name = "Autenticación", description = "Login, registro, renovación con rotación del refresh token y cierre de sesión (JWT)")
 public class AuthController {
 
     private final AuthService authService;
@@ -23,8 +23,10 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    @Operation(summary = "Iniciar sesión", description = "Devuelve un token de acceso y un token de renovación.")
+    @Operation(summary = "Iniciar sesión", description = "Valida correo (@duoc.cl, @profesor.duoc.cl o @gmail.com) y contraseña (4 a 10 caracteres) "
+            + "contra la contraseña cifrada con BCrypt. Devuelve un token de acceso (60 min) y un refresh token (7 días).")
     @ApiResponse(responseCode = "200", description = "Credenciales correctas")
+    @ApiResponse(responseCode = "400", description = "Formato de correo o contraseña inválido")
     @ApiResponse(responseCode = "401", description = "Correo o contraseña incorrectos")
     public AuthResponse login(@Valid @RequestBody LoginRequest req) {
         return authService.login(req);
@@ -32,20 +34,32 @@ public class AuthController {
 
     @PostMapping("/registro")
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Crear cuenta de cliente", description = "Registra un usuario con rol CLIENTE e inicia su sesión.")
+    @Operation(summary = "Crear cuenta de cliente", description = "Registra un usuario con rol CLIENTE (RUN válido, correo permitido, "
+            + "región, comuna y dirección) e inicia su sesión.")
     @ApiResponse(responseCode = "201", description = "Cuenta creada")
     @ApiResponse(responseCode = "400", description = "Datos inválidos")
-    @ApiResponse(responseCode = "409", description = "El correo ya está registrado")
+    @ApiResponse(responseCode = "409", description = "El correo o el RUN ya están registrados")
     public AuthResponse registrar(@Valid @RequestBody RegistroRequest req) {
         return authService.registrar(req);
     }
 
     @PostMapping("/refresh")
-    @Operation(summary = "Renovar token", description = "Con un refresh token válido entrega un token de acceso nuevo.")
+    @Operation(summary = "Renovar token (rotación)", description = "Con el refresh token vigente entrega un token de acceso nuevo "
+            + "y un refresh token nuevo. El refresh usado queda invalidado: si se reutiliza, se revoca la sesión.")
     @ApiResponse(responseCode = "200", description = "Tokens renovados")
-    @ApiResponse(responseCode = "401", description = "Refresh token inválido o expirado")
+    @ApiResponse(responseCode = "401", description = "Refresh token inválido, expirado, ya utilizado o revocado")
     public AuthResponse renovar(@Valid @RequestBody RefreshRequest req) {
         return authService.renovar(req);
+    }
+
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Cerrar sesión", description = "Revoca el refresh token vigente del usuario.")
+    @ApiResponse(responseCode = "204", description = "Sesión cerrada")
+    @ApiResponse(responseCode = "401", description = "Sin token o token inválido")
+    public void logout(Authentication auth) {
+        authService.cerrarSesion(auth.getName());
     }
 
     @GetMapping("/me")
