@@ -4,3 +4,6 @@ target/
 .vscode/
 .DS_Store
 *.log
+
+# Variables locales con la clave JWT y la contraseña de la base de datos
+.env
