@@ -38,9 +38,9 @@ public abstract class BaseTest {
         categoriaRepository.deleteAll();
         usuarioRepository.deleteAll();
 
-        admin = usuarioRepository.save(new Usuario("Admin", "Huerto", "admin@huertohogar.cl", encoder.encode("admin123"), Rol.ADMIN));
-        vendedor = usuarioRepository.save(new Usuario("Valentina", "Soto", "vendedor@huertohogar.cl", encoder.encode("vendedor123"), Rol.VENDEDOR));
-        cliente = usuarioRepository.save(new Usuario("Pedro", "Hacker", "pedro@example.com", encoder.encode("pedro123"), Rol.CLIENTE));
+        admin = usuario("111111111", "Admin", "Huerto", "admin@duoc.cl", "admin123", Rol.ADMIN);
+        vendedor = usuario("222222222", "Valentina", "Soto", "vendedor@duoc.cl", "vende123", Rol.VENDEDOR);
+        cliente = usuario("333333333", "Pedro", "Hacker", "cliente@gmail.com", "cliente123", Rol.CLIENTE);
 
         semillas = categoriaRepository.save(new Categoria("Semillas"));
         herramientas = categoriaRepository.save(new Categoria("Herramientas"));
@@ -49,8 +49,18 @@ public abstract class BaseTest {
         humus = producto("Humus de Lombriz", semillas, 6200, 2, false, null);
     }
 
+    protected Usuario usuario(String run, String nombre, String apellido, String correo, String clave, Rol rol) {
+        Usuario u = new Usuario(nombre, apellido, correo, encoder.encode(clave), rol);
+        u.setRun(run);
+        u.setRegion("Región Metropolitana de Santiago");
+        u.setComuna("Santiago");
+        u.setDireccion("Calle Falsa 123");
+        return usuarioRepository.save(u);
+    }
+
     protected Producto producto(String nombre, Categoria categoria, int precio, int stock, boolean oferta, Integer precioOferta) {
         Producto p = new Producto();
+        p.setCodigo("C" + (productoRepository.count() + 100));
         p.setNombre(nombre);
         p.setCategoria(categoria);
         p.setPrecio(precio);

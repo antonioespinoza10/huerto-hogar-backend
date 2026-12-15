@@ -9,7 +9,9 @@ import cl.duoc.huertohogar.exception.RecursoNoEncontradoException;
 import cl.duoc.huertohogar.exception.ReglaNegocioException;
 import cl.duoc.huertohogar.model.EstadoBoleta;
 import cl.duoc.huertohogar.model.Rol;
+import cl.duoc.huertohogar.security.JwtService;
 import cl.duoc.huertohogar.service.*;
+import cl.duoc.huertohogar.validation.RunValidator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,8 +30,8 @@ class ReglasNegocioTest extends BaseTest {
     @Autowired UsuarioService usuarioService;
 
     private BoletaRequest compra(BoletaRequest.Item... items) {
-        return new BoletaRequest(List.of(items), new BoletaRequest.Despacho("Pedro", "Hacker", "pedro@example.com",
-                "Av. Siempre Viva 123", null, "Metropolitana", "Cerrillos", null));
+        return new BoletaRequest(List.of(items), new BoletaRequest.Despacho("Pedro", "Hacker", "cliente@gmail.com",
+                "Av. Siempre Viva 123", null, "Región Metropolitana de Santiago", "Cerrillos", null));
     }
 
     private int stock(Long id) {
@@ -41,7 +43,7 @@ class ReglasNegocioTest extends BaseTest {
     void compraDescuentaStock() {
         BoletaResponse b = boletaService.crear(compra(
                 new BoletaRequest.Item(tomate.getId(), 3),
-                new BoletaRequest.Item(humus.getId(), 2)), "pedro@example.com");
+                new BoletaRequest.Item(humus.getId(), 2)), "cliente@gmail.com");
 
         assertThat(b.total()).isEqualTo(3 * 1990 + 2 * 6200);
         assertThat(b.detalles()).hasSize(2);
@@ -55,7 +57,7 @@ class ReglasNegocioTest extends BaseTest {
     void stockInsuficiente() {
         assertThatThrownBy(() -> boletaService.crear(compra(
                 new BoletaRequest.Item(tomate.getId(), 1),
-                new BoletaRequest.Item(humus.getId(), 3)), "pedro@example.com"))
+                new BoletaRequest.Item(humus.getId(), 3)), "cliente@gmail.com"))
                 .isInstanceOf(ReglaNegocioException.class)
                 .hasMessageContaining("Stock insuficiente para Humus de Lombriz");
         assertThat(stock(tomate.getId())).isEqualTo(45);
@@ -63,14 +65,27 @@ class ReglasNegocioTest extends BaseTest {
     }
 
     @Test
-    @DisplayName("Anular una boleta devuelve el stock y no se puede anular dos veces")
+    @DisplayName("Anular una boleta PAGADA devuelve el stock; una boleta anulada ya no cambia de estado")
     void anularDevuelveStock() {
-        BoletaResponse b = boletaService.crear(compra(new BoletaRequest.Item(tomate.getId(), 5)), "pedro@example.com");
+        BoletaResponse b = boletaService.crear(compra(new BoletaRequest.Item(tomate.getId(), 5)), "cliente@gmail.com");
         assertThat(stock(tomate.getId())).isEqualTo(40);
         boletaService.cambiarEstado(b.id(), EstadoBoleta.ANULADA);
         assertThat(stock(tomate.getId())).isEqualTo(45);
         assertThatThrownBy(() -> boletaService.cambiarEstado(b.id(), EstadoBoleta.ENVIADA))
                 .isInstanceOf(ReglaNegocioException.class);
+    }
+
+    @Test
+    @DisplayName("Flujo de estados: PAGADA → ENVIADA → ENTREGADA; una boleta enviada no se puede anular ni eliminar")
+    void flujoDeEstados() {
+        BoletaResponse b = boletaService.crear(compra(new BoletaRequest.Item(tomate.getId(), 1)), "cliente@gmail.com");
+        boletaService.cambiarEstado(b.id(), EstadoBoleta.ENVIADA);
+        assertThatThrownBy(() -> boletaService.cambiarEstado(b.id(), EstadoBoleta.ANULADA))
+                .isInstanceOf(ReglaNegocioException.class).hasMessageContaining("solo se anulan boletas PAGADAS");
+        assertThatThrownBy(() -> boletaService.eliminar(b.id()))
+                .isInstanceOf(ReglaNegocioException.class).hasMessageContaining("Solo se pueden eliminar boletas ANULADAS");
+        assertThat(boletaService.cambiarEstado(b.id(), EstadoBoleta.ENTREGADA).estado()).isEqualTo(EstadoBoleta.ENTREGADA);
+        assertThat(stock(tomate.getId())).isEqualTo(44);
     }
 
     @Test
@@ -87,27 +102,56 @@ class ReglasNegocioTest extends BaseTest {
     @Test
     @DisplayName("El precio de oferta debe ser menor al normal y no se borra un producto con ventas")
     void reglasProducto() {
-        assertThatThrownBy(() -> productoService.crear(new ProductoRequest("Pala", "", 3000, 5, true, 3500, null, herramientas.getId())))
+        assertThatThrownBy(() -> productoService.crear(new ProductoRequest("HE100", "Pala", "", 3000, 5, null, true, 3500, null, herramientas.getId())))
                 .isInstanceOf(ReglaNegocioException.class);
-        assertThatThrownBy(() -> productoService.crear(new ProductoRequest("Pala", "", 3000, 5, false, null, null, 999L)))
+        assertThatThrownBy(() -> productoService.crear(new ProductoRequest("HE100", "Pala", "", 3000, 5, null, false, null, null, 999L)))
                 .isInstanceOf(RecursoNoEncontradoException.class);
+        // Producto gratis (precio 0) permitido; el stock crítico propio define la alerta
+        var gratis = productoService.crear(new ProductoRequest("he101", "Muestra gratis", "", 0, 10, 10, false, null, null, herramientas.getId()));
+        assertThat(gratis.getCodigo()).isEqualTo("HE101");
 
-        boletaService.crear(compra(new BoletaRequest.Item(tomate.getId(), 1)), "pedro@example.com");
+        boletaService.crear(compra(new BoletaRequest.Item(tomate.getId(), 1)), "cliente@gmail.com");
         assertThatThrownBy(() -> productoService.eliminar(tomate.getId()))
                 .isInstanceOf(ReglaNegocioException.class).hasMessageContaining("ventas registradas");
-        assertThat(productoService.stockCritico()).extracting("nombre").containsExactly("Humus de Lombriz");
+        assertThat(productoService.stockCritico()).extracting("nombre").containsExactly("Humus de Lombriz", "Muestra gratis");
     }
 
     @Test
-    @DisplayName("Un administrador no puede eliminarse a sí mismo; sí puede crear vendedores")
+    @DisplayName("Usuarios: el admin no se elimina a sí mismo, crea vendedores, no repite correo/RUN y no borra clientes con compras")
     void reglasUsuario() {
-        assertThatThrownBy(() -> usuarioService.eliminar(admin.getId(), "admin@huertohogar.cl"))
+        assertThatThrownBy(() -> usuarioService.eliminar(admin.getId(), "admin@duoc.cl"))
                 .isInstanceOf(ReglaNegocioException.class);
-        var nuevo = usuarioService.crear(new UsuarioRequest("Luis", "Pérez", "luis@huertohogar.cl", "clave123", Rol.VENDEDOR));
+        var nuevo = usuarioService.crear(new UsuarioRequest("19011029K", "Luis", "Pérez", "luis@duoc.cl", "clave123", null,
+                Rol.VENDEDOR, "Región de Ñuble", "Chillán", "Calle 1"));
         assertThat(nuevo.rol()).isEqualTo(Rol.VENDEDOR);
-        assertThatThrownBy(() -> usuarioService.crear(new UsuarioRequest("Otro", "X", "luis@huertohogar.cl", "clave123", Rol.CLIENTE)))
-                .isInstanceOf(ReglaNegocioException.class);
-        usuarioService.eliminar(cliente.getId(), "admin@huertohogar.cl");
-        assertThat(usuarioRepository.findById(cliente.getId())).isEmpty();
+        assertThatThrownBy(() -> usuarioService.crear(new UsuarioRequest("123456785", "Otro", "X", "luis@duoc.cl", "clave123", null,
+                Rol.CLIENTE, "Región de Ñuble", "Chillán", "Calle 1")))
+                .isInstanceOf(ReglaNegocioException.class).hasMessageContaining("correo");
+        assertThatThrownBy(() -> usuarioService.crear(new UsuarioRequest("19011029K", "Otro", "X", "otro@duoc.cl", "clave123", null,
+                Rol.CLIENTE, "Región de Ñuble", "Chillán", "Calle 1")))
+                .isInstanceOf(ReglaNegocioException.class).hasMessageContaining("RUN");
+        assertThatThrownBy(() -> usuarioService.crear(new UsuarioRequest("123456785", "Otro", "X", "otro@duoc.cl", "clavedemasiadolarga", null,
+                Rol.CLIENTE, "Región de Ñuble", "Chillán", "Calle 1")))
+                .isInstanceOf(ReglaNegocioException.class).hasMessageContaining("entre 4 y 10");
+
+        boletaService.crear(compra(new BoletaRequest.Item(tomate.getId(), 1)), "cliente@gmail.com");
+        assertThatThrownBy(() -> usuarioService.eliminar(cliente.getId(), "admin@duoc.cl"))
+                .isInstanceOf(ReglaNegocioException.class).hasMessageContaining("compra(s) registrada(s)");
+        usuarioService.eliminar(nuevo.id(), "admin@duoc.cl");
+        assertThat(usuarioRepository.findById(nuevo.id())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Validación del RUN (módulo 11) y de la clave JWT al arrancar")
+    void validacionesDeSeguridad() {
+        assertThat(RunValidator.esValido("19011029K")).isTrue();
+        assertThat(RunValidator.esValido("111111111")).isTrue();
+        assertThat(RunValidator.esValido("190110292")).isFalse();
+        assertThat(RunValidator.esValido("19.011.029-K")).isFalse();
+        assertThat(RunValidator.esValido("12345")).isFalse();
+        assertThatThrownBy(() -> new JwtService("", 60, 7)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JWT_SECRET");
+        assertThatThrownBy(() -> new JwtService("Y2xhdmVjb3J0YQ==", 60, 7)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("al menos 32 bytes");
     }
 }
