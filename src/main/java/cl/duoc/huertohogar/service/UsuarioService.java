@@ -6,6 +6,7 @@ import cl.duoc.huertohogar.exception.RecursoNoEncontradoException;
 import cl.duoc.huertohogar.exception.ReglaNegocioException;
 import cl.duoc.huertohogar.model.Rol;
 import cl.duoc.huertohogar.model.Usuario;
+import cl.duoc.huertohogar.repository.BoletaRepository;
 import cl.duoc.huertohogar.repository.UsuarioRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -17,10 +18,13 @@ import java.util.List;
 public class UsuarioService {
 
     private final UsuarioRepository usuarioRepository;
+    private final BoletaRepository boletaRepository;
     private final PasswordEncoder passwordEncoder;
 
-    public UsuarioService(UsuarioRepository usuarioRepository, PasswordEncoder passwordEncoder) {
+    public UsuarioService(UsuarioRepository usuarioRepository, BoletaRepository boletaRepository,
+                          PasswordEncoder passwordEncoder) {
         this.usuarioRepository = usuarioRepository;
+        this.boletaRepository = boletaRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -35,14 +39,17 @@ public class UsuarioService {
     @Transactional
     public UsuarioResponse crear(UsuarioRequest req) {
         String correo = req.correo().trim().toLowerCase();
+        String run = req.run().trim().toUpperCase();
         if (usuarioRepository.existsByCorreoIgnoreCase(correo)) {
             throw new ReglaNegocioException("Ese correo ya está registrado");
         }
-        if (req.password() == null || req.password().length() < 6) {
-            throw new ReglaNegocioException("La contraseña debe tener al menos 6 caracteres");
+        if (usuarioRepository.existsByRunIgnoreCase(run)) {
+            throw new ReglaNegocioException("Ese RUN ya está registrado");
         }
+        validarPassword(req.password(), true);
         Usuario u = new Usuario(req.nombre().trim(), req.apellido().trim(), correo,
                 passwordEncoder.encode(req.password()), req.rol());
+        aplicarDatos(u, req, run);
         return UsuarioResponse.de(usuarioRepository.save(u));
     }
 
@@ -50,9 +57,13 @@ public class UsuarioService {
     public UsuarioResponse actualizar(Long id, UsuarioRequest req, String correoActual) {
         Usuario u = buscar(id);
         String correo = req.correo().trim().toLowerCase();
+        String run = req.run().trim().toUpperCase();
         usuarioRepository.findByCorreoIgnoreCase(correo)
                 .filter(otro -> !otro.getId().equals(id))
                 .ifPresent(otro -> { throw new ReglaNegocioException("Ese correo ya está registrado"); });
+        usuarioRepository.findByRunIgnoreCase(run)
+                .filter(otro -> !otro.getId().equals(id))
+                .ifPresent(otro -> { throw new ReglaNegocioException("Ese RUN ya está registrado"); });
         if (u.getCorreo().equalsIgnoreCase(correoActual) && req.rol() != Rol.ADMIN) {
             throw new ReglaNegocioException("No puedes quitarte el rol de administrador a ti mismo");
         }
@@ -60,16 +71,19 @@ public class UsuarioService {
         u.setApellido(req.apellido().trim());
         u.setCorreo(correo);
         u.setRol(req.rol());
+        aplicarDatos(u, req, run);
         if (req.password() != null && !req.password().isBlank()) {
-            if (req.password().length() < 6) {
-                throw new ReglaNegocioException("La contraseña debe tener al menos 6 caracteres");
-            }
+            validarPassword(req.password(), false);
             u.setPassword(passwordEncoder.encode(req.password()));
+            u.setRefreshJti(null); // al cambiar la contraseña se cierran sus sesiones
         }
         return UsuarioResponse.de(usuarioRepository.save(u));
     }
 
-    /** Reglas: un administrador no puede eliminarse a sí mismo ni eliminar al último administrador. */
+    /**
+     * Reglas: un administrador no puede eliminarse a sí mismo, no se elimina al último administrador
+     * y no se elimina un usuario con compras (se perdería el historial de boletas).
+     */
     @Transactional
     public void eliminar(Long id, String correoActual) {
         Usuario u = buscar(id);
@@ -79,7 +93,31 @@ public class UsuarioService {
         if (u.getRol() == Rol.ADMIN && usuarioRepository.countByRol(Rol.ADMIN) <= 1) {
             throw new ReglaNegocioException("Debe quedar al menos un administrador");
         }
+        long compras = boletaRepository.countByUsuarioId(id);
+        if (compras > 0) {
+            throw new ReglaNegocioException("No se puede eliminar a " + u.getNombre() + " " + u.getApellido()
+                    + ": tiene " + compras + " compra(s) registrada(s)");
+        }
         usuarioRepository.delete(u);
+    }
+
+    private void aplicarDatos(Usuario u, UsuarioRequest req, String run) {
+        u.setRun(run);
+        u.setFechaNacimiento(req.fechaNacimiento());
+        u.setRegion(req.region());
+        u.setComuna(req.comuna());
+        u.setDireccion(req.direccion().trim());
+    }
+
+    /** Contraseña entre 4 y 10 caracteres (Anexo 1). Al crear es obligatoria. */
+    private void validarPassword(String password, boolean obligatoria) {
+        if (password == null || password.isBlank()) {
+            if (obligatoria) throw new ReglaNegocioException("La contraseña es obligatoria");
+            return;
+        }
+        if (password.length() < 4 || password.length() > 10) {
+            throw new ReglaNegocioException("La contraseña debe tener entre 4 y 10 caracteres");
+        }
     }
 
     private Usuario buscar(Long id) {

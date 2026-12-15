@@ -32,7 +32,7 @@ public class Boleta {
     // Datos de despacho
     @Column(name = "nombre_cliente", nullable = false, length = 60)
     private String nombreCliente;
-    @Column(name = "apellido_cliente", nullable = false, length = 60)
+    @Column(name = "apellido_cliente", nullable = false, length = 100)
     private String apellidoCliente;
     @Column(name = "correo_cliente", nullable = false, length = 120)
     private String correoCliente;

@@ -8,6 +8,7 @@ import cl.duoc.huertohogar.model.*;
 import cl.duoc.huertohogar.repository.BoletaRepository;
 import cl.duoc.huertohogar.repository.ProductoRepository;
 import cl.duoc.huertohogar.repository.UsuarioRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -77,17 +78,33 @@ public class BoletaService {
         return boletaRepository.findByUsuarioIdOrderByFechaDesc(usuario.getId()).stream().map(BoletaResponse::de).toList();
     }
 
+    /**
+     * Detalle de una boleta. ADMIN y VENDEDOR ven cualquiera; un CLIENTE solo las suyas
+     * (si pide la boleta de otra persona recibe 403).
+     */
     @Transactional(readOnly = true)
-    public BoletaResponse obtener(Long id) {
-        return BoletaResponse.de(buscar(id));
+    public BoletaResponse obtener(Long id, String correoUsuario, boolean puedeVerTodas) {
+        Boleta boleta = buscar(id);
+        boolean esDueno = boleta.getUsuario() != null
+                && boleta.getUsuario().getCorreo().equalsIgnoreCase(correoUsuario);
+        if (!puedeVerTodas && !esDueno) {
+            throw new AccessDeniedException("Solo puedes ver tus propias boletas");
+        }
+        return BoletaResponse.de(boleta);
     }
 
-    /** Al anular una boleta se devuelve el stock de sus productos. */
+    /**
+     * Cambia el estado siguiendo el flujo de la orden:
+     * PAGADA → ENVIADA → ENTREGADA, y solo una boleta PAGADA (aún no despachada) se puede ANULAR.
+     * Al anular se devuelve el stock de sus productos.
+     */
     @Transactional
     public BoletaResponse cambiarEstado(Long id, EstadoBoleta nuevo) {
         Boleta boleta = buscar(id);
-        if (boleta.getEstado() == EstadoBoleta.ANULADA) {
-            throw new ReglaNegocioException("La boleta ya está anulada");
+        EstadoBoleta actual = boleta.getEstado();
+        if (!transicionPermitida(actual, nuevo)) {
+            throw new ReglaNegocioException("No se puede pasar una boleta de " + actual + " a " + nuevo
+                    + (nuevo == EstadoBoleta.ANULADA ? ": solo se anulan boletas PAGADAS" : ""));
         }
         if (nuevo == EstadoBoleta.ANULADA) {
             devolverStock(boleta);
@@ -96,11 +113,20 @@ public class BoletaService {
         return BoletaResponse.de(boleta);
     }
 
+    static boolean transicionPermitida(EstadoBoleta actual, EstadoBoleta nuevo) {
+        return switch (actual) {
+            case PAGADA -> nuevo == EstadoBoleta.ENVIADA || nuevo == EstadoBoleta.ANULADA;
+            case ENVIADA -> nuevo == EstadoBoleta.ENTREGADA;
+            case ENTREGADA, ANULADA -> false;
+        };
+    }
+
+    /** Solo se eliminan boletas ANULADAS: una venta pagada, enviada o entregada es parte del historial. */
     @Transactional
     public void eliminar(Long id) {
         Boleta boleta = buscar(id);
         if (boleta.getEstado() != EstadoBoleta.ANULADA) {
-            devolverStock(boleta);
+            throw new ReglaNegocioException("Solo se pueden eliminar boletas ANULADAS. Esta boleta está " + boleta.getEstado());
         }
         boletaRepository.delete(boleta);
     }

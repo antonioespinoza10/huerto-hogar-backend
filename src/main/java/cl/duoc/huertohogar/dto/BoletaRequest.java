@@ -16,13 +16,13 @@ public record BoletaRequest(
     }
 
     public record Despacho(
-            @NotBlank(message = "El nombre es obligatorio") String nombre,
-            @NotBlank(message = "El apellido es obligatorio") String apellido,
-            @NotBlank(message = "El correo es obligatorio") @Email(message = "Correo inválido") String correo,
-            @NotBlank(message = "La calle es obligatoria") String calle,
-            String departamento,
+            @NotBlank(message = "El nombre es obligatorio") @Size(max = 50, message = "El nombre admite hasta 50 caracteres") String nombre,
+            @NotBlank(message = "Los apellidos son obligatorios") @Size(max = 100, message = "Los apellidos admiten hasta 100 caracteres") String apellido,
+            @NotBlank(message = "El correo es obligatorio") @Size(max = 100) @Email(message = "Correo inválido") String correo,
+            @NotBlank(message = "La calle es obligatoria") @Size(max = 150, message = "La calle admite hasta 150 caracteres") String calle,
+            @Size(max = 60) String departamento,
             @NotBlank(message = "La región es obligatoria") String region,
             @NotBlank(message = "La comuna es obligatoria") String comuna,
-            String indicaciones) {
+            @Size(max = 300, message = "Las indicaciones admiten hasta 300 caracteres") String indicaciones) {
     }
 }

@@ -10,7 +10,11 @@ public class Producto {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, length = 120)
+    /** Código del producto (SKU), único. Ej: FR001. */
+    @Column(unique = true, length = 30)
+    private String codigo;
+
+    @Column(nullable = false, length = 100)
     private String nombre;
 
     @Column(length = 500)
@@ -22,6 +26,10 @@ public class Producto {
 
     @Column(nullable = false)
     private Integer stock;
+
+    /** Si el stock queda igual o bajo este número se muestra una alerta. Opcional (por defecto 5). */
+    @Column(name = "stock_critico")
+    private Integer stockCritico;
 
     @Column(nullable = false)
     private Boolean oferta = false;
@@ -45,7 +53,16 @@ public class Producto {
         return Boolean.TRUE.equals(oferta) && precioOferta != null ? precioOferta : precio;
     }
 
+    /** Umbral efectivo de stock crítico: el definido en el producto o 5 si no tiene. */
+    public int umbralCritico() {
+        return stockCritico != null ? stockCritico : 5;
+    }
+
     public Long getId() { return id; }
+    public String getCodigo() { return codigo; }
+    public void setCodigo(String codigo) { this.codigo = codigo; }
+    public Integer getStockCritico() { return stockCritico; }
+    public void setStockCritico(Integer stockCritico) { this.stockCritico = stockCritico; }
     public void setId(Long id) { this.id = id; }
     public String getNombre() { return nombre; }
     public void setNombre(String nombre) { this.nombre = nombre; }

@@ -15,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Carga datos de ejemplo la primera vez que se inicia la aplicación (si la base está vacía). */
+/** Carga cuentas de prueba (una por rol) y un catálogo de ejemplo la primera vez que se inicia la aplicación. */
 @Component
 @Profile("!test")
 public class DataInitializer implements CommandLineRunner {
@@ -38,39 +38,63 @@ public class DataInitializer implements CommandLineRunner {
     @Override
     @Transactional
     public void run(String... args) {
-        if (usuarios.count() == 0) {
-            usuarios.save(new Usuario("Admin", "Huerto", "admin@huertohogar.cl", encoder.encode("admin123"), Rol.ADMIN));
-            usuarios.save(new Usuario("Valentina", "Soto", "vendedor@huertohogar.cl", encoder.encode("vendedor123"), Rol.VENDEDOR));
-            usuarios.save(new Usuario("Pedro", "Hacker", "pedro.hacker20@example.com", encoder.encode("pedro123"), Rol.CLIENTE));
-            log.info("Usuarios de prueba creados: admin, vendedor y cliente");
-        }
+        // Cuentas de prueba (una por rol). Se crean si su correo no existe, así no se duplican al reiniciar.
+        crearUsuario("111111111", "Admin", "Huerto Hogar", "admin@duoc.cl", "admin123", Rol.ADMIN,
+                "Región Metropolitana de Santiago", "Santiago", "Av. Libertador Bernardo O'Higgins 1234");
+        crearUsuario("222222222", "Valentina", "Soto Muñoz", "vendedor@duoc.cl", "vende123", Rol.VENDEDOR,
+                "Región de Valparaíso", "Viña del Mar", "Calle Valparaíso 567");
+        crearUsuario("333333333", "Pedro", "Hacker Díaz", "cliente@gmail.com", "cliente123", Rol.CLIENTE,
+                "Región del Biobío", "Concepción", "Av. Paicaví 890, depto 31");
+
         if (categorias.count() == 0) {
             Map<String, Categoria> cat = new HashMap<>();
             for (String nombre : new String[]{"Semillas", "Sustratos", "Herramientas", "Fertilizantes"}) {
                 cat.put(nombre, categorias.save(new Categoria(nombre)));
             }
-            crear("Semillas de Tomate Limachino", "Semillas", 2500, 45, true, 1990,
+            crear("SE001", "Semillas de Tomate Limachino", "Semillas", 2500, 45, 10, true, 1990,
                     "https://images.unsplash.com/photo-1592841200221-a6898f307baa?auto=format&fit=crop&w=400&q=80",
                     "Semillas orgánicas de alta germinación.", cat);
-            crear("Kit Sustrato Orgánico 10L", "Sustratos", 8990, 12, false, null,
+            crear("SU001", "Kit Sustrato Orgánico 10L", "Sustratos", 8990, 12, 5, false, null,
                     "https://images.unsplash.com/photo-1416879595882-3373a0480b5b?auto=format&fit=crop&w=400&q=80",
                     "Mezcla nutritiva ideal para maceteros.", cat);
-            crear("Macetero Cerámica Biodegradable", "Herramientas", 4500, 4, true, 3490,
+            crear("HE001", "Macetero Cerámica Biodegradable", "Herramientas", 4500, 4, 5, true, 3490,
                     "https://images.unsplash.com/photo-1485955900006-10f4d324d411?auto=format&fit=crop&w=400&q=80",
                     "Ecológico y resistente a la intemperie.", cat);
-            crear("Fertilizante Humus de Lombriz 5kg", "Fertilizantes", 6200, 2, true, 4990,
+            crear("FE001", "Fertilizante Humus de Lombriz 5kg", "Fertilizantes", 6200, 2, 3, true, 4990,
                     "https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=400&q=80",
                     "Aporte de nitrógeno natural para tus plantas.", cat);
-            crear("Semillas de Albahaca Silvestre", "Semillas", 1800, 30, false, null,
+            crear("SE002", "Semillas de Albahaca Silvestre", "Semillas", 1800, 30, 8, false, null,
                     "https://images.unsplash.com/photo-1618160702438-9b02ab6515c9?auto=format&fit=crop&w=400&q=80",
                     "Aromática y fácil de cultivar en casa.", cat);
             log.info("Categorías y productos de ejemplo creados");
         }
+
+        // Bases creadas con versiones anteriores: se completa el código de los productos que no lo tienen.
+        productos.findAll().stream().filter(p -> p.getCodigo() == null).forEach(p -> {
+            p.setCodigo(String.format("P%03d", p.getId()));
+            productos.save(p);
+        });
     }
 
-    private void crear(String nombre, String categoria, int precio, int stock, boolean oferta, Integer precioOferta,
-                       String imagen, String descripcion, Map<String, Categoria> cat) {
+    private void crearUsuario(String run, String nombre, String apellido, String correo, String clave, Rol rol,
+                              String region, String comuna, String direccion) {
+        if (usuarios.existsByCorreoIgnoreCase(correo) || usuarios.existsByRunIgnoreCase(run)) {
+            return;
+        }
+        Usuario u = new Usuario(nombre, apellido, correo, encoder.encode(clave), rol);
+        u.setRun(run);
+        u.setRegion(region);
+        u.setComuna(comuna);
+        u.setDireccion(direccion);
+        usuarios.save(u);
+        log.info("Usuario de prueba creado: {} ({})", correo, rol);
+    }
+
+    private void crear(String codigo, String nombre, String categoria, int precio, int stock, int stockCritico,
+                       boolean oferta, Integer precioOferta, String imagen, String descripcion, Map<String, Categoria> cat) {
         Producto p = new Producto();
+        p.setCodigo(codigo);
+        p.setStockCritico(stockCritico);
         p.setNombre(nombre);
         p.setCategoria(cat.get(categoria));
         p.setPrecio(precio);

@@ -14,9 +14,6 @@ import java.util.List;
 @Service
 public class ProductoService {
 
-    /** Bajo este número de unidades un producto está en stock crítico. */
-    public static final int STOCK_CRITICO = 5;
-
     private final ProductoRepository productoRepository;
     private final DetalleBoletaRepository detalleBoletaRepository;
     private final CategoriaService categoriaService;
@@ -33,7 +30,7 @@ public class ProductoService {
     }
 
     public List<Producto> stockCritico() {
-        return productoRepository.findByStockLessThan(STOCK_CRITICO);
+        return productoRepository.findStockCritico();
     }
 
     public Producto obtener(Long id) {
@@ -67,14 +64,20 @@ public class ProductoService {
     }
 
     private void aplicar(Producto p, ProductoRequest req) {
+        String codigo = req.codigo().trim().toUpperCase();
+        productoRepository.findByCodigoIgnoreCase(codigo)
+                .filter(otro -> !otro.getId().equals(p.getId()))
+                .ifPresent(otro -> { throw new ReglaNegocioException("Ya existe un producto con el código " + codigo); });
         boolean oferta = Boolean.TRUE.equals(req.oferta());
         if (oferta && (req.precioOferta() == null || req.precioOferta() >= req.precio())) {
             throw new ReglaNegocioException("El precio de oferta debe ser menor que el precio normal");
         }
+        p.setCodigo(codigo);
         p.setNombre(req.nombre().trim());
         p.setDescripcion(req.descripcion() != null ? req.descripcion().trim() : "");
         p.setPrecio(req.precio());
         p.setStock(req.stock());
+        p.setStockCritico(req.stockCritico());
         p.setOferta(oferta);
         p.setPrecioOferta(oferta ? req.precioOferta() : null);
         p.setImagen(req.imagen());

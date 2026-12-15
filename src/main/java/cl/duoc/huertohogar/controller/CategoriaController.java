@@ -25,13 +25,15 @@ public class CategoriaController {
     }
 
     @GetMapping
-    @Operation(summary = "Listar categorías")
+    @Operation(summary = "Listar categorías", description = "Listado público de categorías del catálogo.")
+    @ApiResponse(responseCode = "200", description = "Listado de categorías")
     public List<Categoria> listar() {
         return service.listar();
     }
 
     @GetMapping("/{id}")
-    @Operation(summary = "Obtener una categoría")
+    @Operation(summary = "Obtener una categoría", description = "Datos de una categoría por su id.")
+    @ApiResponse(responseCode = "200", description = "Categoría encontrada")
     @ApiResponse(responseCode = "404", description = "No encontrada")
     public Categoria obtener(@PathVariable Long id) {
         return service.obtener(id);
@@ -40,8 +42,10 @@ public class CategoriaController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @SecurityRequirement(name = "bearerAuth")
-    @Operation(summary = "Crear categoría (ADMIN)")
+    @Operation(summary = "Crear categoría (ADMIN)", description = "El nombre es obligatorio y no puede repetirse.")
     @ApiResponse(responseCode = "201", description = "Creada")
+    @ApiResponse(responseCode = "400", description = "Nombre vacío")
+    @ApiResponse(responseCode = "403", description = "Sin permisos")
     @ApiResponse(responseCode = "409", description = "Nombre repetido")
     public Categoria crear(@Valid @RequestBody CategoriaRequest req) {
         return service.crear(req);
@@ -49,7 +53,10 @@ public class CategoriaController {
 
     @PutMapping("/{id}")
     @SecurityRequirement(name = "bearerAuth")
-    @Operation(summary = "Actualizar categoría (ADMIN)")
+    @Operation(summary = "Actualizar categoría (ADMIN)", description = "Cambia el nombre; no puede quedar igual a otra categoría.")
+    @ApiResponse(responseCode = "200", description = "Actualizada")
+    @ApiResponse(responseCode = "404", description = "No encontrada")
+    @ApiResponse(responseCode = "409", description = "Nombre repetido")
     public Categoria actualizar(@PathVariable Long id, @Valid @RequestBody CategoriaRequest req) {
         return service.actualizar(id, req);
     }
@@ -59,6 +66,7 @@ public class CategoriaController {
     @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Eliminar categoría (ADMIN)", description = "No permite eliminar categorías con productos asociados.")
     @ApiResponse(responseCode = "204", description = "Eliminada")
+    @ApiResponse(responseCode = "404", description = "No encontrada")
     @ApiResponse(responseCode = "409", description = "Tiene productos asociados")
     public void eliminar(@PathVariable Long id) {
         service.eliminar(id);
